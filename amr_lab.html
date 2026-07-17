@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ICU Isolate 7 · AMR Diagnostic Bench</title>
+<style>
+  :root{
+    --ink:#10201E; --paper:#F5F8F7; --panel:#FFFFFF; --line:#D8E3E0; --mist:#EEF3F2;
+    --teal:#0D6E6E; --teal-d:#0A5555; --green:#2E9E6B; --red:#C43B34; --amber:#E4A03C;
+    --gray:#5A6B68;
+    --mono:'DejaVu Sans Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:
+      radial-gradient(120% 90% at 50% -10%, #EAF2F0 0%, var(--paper) 55%);
+    color:var(--ink); font-family:var(--sans); line-height:1.5;
+    min-height:100vh; padding:22px 16px 60px;
+  }
+  .wrap{max-width:940px; margin:0 auto}
+
+  /* ---- header ---- */
+  header{
+    border:1.5px solid var(--ink); border-radius:14px; background:var(--panel);
+    padding:16px 20px; display:flex; align-items:center; gap:16px;
+    box-shadow:0 2px 0 var(--ink);
+  }
+  .dna{width:38px;height:38px;flex:none}
+  .titles h1{margin:0; font-size:18px; letter-spacing:.2px}
+  .titles p{margin:2px 0 0; font-size:12.5px; color:var(--gray);
+    font-family:var(--mono); text-transform:uppercase; letter-spacing:1.5px}
+  .badge{margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--teal);
+    border:1px solid var(--teal); border-radius:100px; padding:5px 11px; white-space:nowrap}
+
+  /* ---- progress rail ---- */
+  .rail{display:flex; gap:6px; margin:16px 2px 22px; flex-wrap:wrap}
+  .rail div{flex:1 1 0; min-width:74px; font-family:var(--mono); font-size:10.5px;
+    text-align:center; color:var(--gray); padding:7px 4px; border-radius:8px;
+    background:var(--mist); border:1px solid transparent; letter-spacing:.4px}
+  .rail div.on{background:var(--teal); color:#fff; border-color:var(--teal-d)}
+  .rail div.done{background:#DCEFE8; color:var(--teal-d); border-color:#BFE0D5}
+
+  /* ---- case card ---- */
+  .case{
+    border:1px solid var(--line); border-radius:14px; background:var(--panel);
+    padding:20px 22px; box-shadow:0 1px 0 var(--line);
+  }
+  .case h2{margin:0 0 4px; font-size:20px}
+  .kick{font-family:var(--mono); font-size:11px; letter-spacing:1.5px;
+    text-transform:uppercase; color:var(--teal); margin-bottom:14px}
+  .vitals{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+    gap:10px; margin:14px 0 4px}
+  .vital{background:var(--mist); border-radius:10px; padding:10px 12px}
+  .vital .l{font-size:11px; color:var(--gray); text-transform:uppercase; letter-spacing:.6px}
+  .vital .v{font-size:15px; font-weight:600; margin-top:2px}
+
+  .step{display:none}
+  .step.active{display:block; animation:rise .35s ease both}
+  @keyframes rise{from{opacity:0; transform:translateY(8px)}to{opacity:1; transform:none}}
+
+  p.lead{font-size:14.5px; margin:4px 0 14px}
+  .muted{color:var(--gray)}
+  .small{font-size:12.5px}
+
+  /* ---- buttons ---- */
+  button{font-family:var(--sans); cursor:pointer; border:none; border-radius:10px;
+    font-size:14px; font-weight:600; transition:transform .08s, box-shadow .12s, background .12s}
+  button:active{transform:translateY(1px)}
+  .btn{background:var(--teal); color:#fff; padding:12px 22px; box-shadow:0 2px 0 var(--teal-d)}
+  .btn:hover{background:var(--teal-d)}
+  .btn:disabled{background:#B9C7C4; box-shadow:0 2px 0 #9DACA9; cursor:not-allowed}
+  .btn-row{margin-top:18px; display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+
+  /* ---- sequencer terminal ---- */
+  .term{font-family:var(--mono); font-size:12px; background:var(--ink); color:#CFE9E2;
+    border-radius:10px; padding:14px 16px; min-height:120px; overflow:hidden;
+    white-space:pre-wrap; word-break:break-all; line-height:1.45}
+  .term .q{color:#7FB0A8}
+  .term .hi{color:#F0C36B}
+  .bar{height:12px; background:var(--mist); border-radius:100px; overflow:hidden; margin-top:12px}
+  .bar > span{display:block; height:100%; width:0; background:linear-gradient(90deg,var(--teal),var(--green));
+    border-radius:100px; transition:width .2s linear}
+
+  /* ---- QC chart ---- */
+  .qcgrid{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:6px}
+  @media(max-width:620px){.qcgrid{grid-template-columns:1fr}}
+  .chart{border:1px solid var(--line); border-radius:10px; padding:12px; background:var(--panel)}
+  .chart h4{margin:0 0 8px; font-size:12.5px; font-family:var(--mono); letter-spacing:.4px;
+    text-transform:uppercase; color:var(--gray)}
+  svg{display:block; width:100%; height:auto}
+
+  /* ---- hit table ---- */
+  table{width:100%; border-collapse:collapse; margin-top:8px; font-size:13.5px}
+  th,td{text-align:left; padding:9px 10px; border-bottom:1px solid var(--line)}
+  th{font-family:var(--mono); font-size:10.5px; letter-spacing:.6px; text-transform:uppercase;
+    color:var(--gray); border-bottom:2px solid var(--teal)}
+  td.mono{font-family:var(--mono)}
+  .tier{font-family:var(--mono); font-size:11px; font-weight:700; padding:3px 9px;
+    border-radius:100px; display:inline-block}
+  .tier.Perfect{background:#D3EFE1; color:#14724B}
+  .tier.Strict{background:#FCEBCD; color:#9A6B14}
+  .tier.Loose{background:#EDEDED; color:#777}
+  .idbar{position:relative; background:var(--mist); border-radius:100px; height:18px; min-width:90px}
+  .idbar > i{position:absolute; left:0; top:0; bottom:0; border-radius:100px}
+  .idbar > b{position:absolute; inset:0; font-style:normal; font-family:var(--mono);
+    font-size:10.5px; display:flex; align-items:center; justify-content:center; color:var(--ink)}
+
+  /* ---- call cards ---- */
+  .calls{display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:12px; margin-top:6px}
+  .drug{border:1px solid var(--line); border-radius:12px; padding:14px; background:var(--panel)}
+  .drug .name{font-weight:700; font-size:15px}
+  .drug .eq{font-family:var(--mono); font-size:12px; color:var(--gray); margin:6px 0 12px}
+  .choose{display:flex; gap:8px}
+  .choose button{flex:1; padding:11px 0; border:1.5px solid var(--line); background:var(--panel);
+    color:var(--gray)}
+  .choose button.pick-s.sel{background:var(--green); color:#fff; border-color:var(--green)}
+  .choose button.pick-r.sel{background:var(--red); color:#fff; border-color:var(--red)}
+  .choose button:hover{border-color:var(--teal)}
+
+  /* ---- plate reveal ---- */
+  .plate-wrap{display:flex; gap:20px; flex-wrap:wrap; align-items:center; justify-content:center; margin-top:4px}
+  .verdict{margin-top:8px}
+  .vrow{display:flex; align-items:center; gap:12px; padding:11px 12px; border-radius:10px;
+    border:1px solid var(--line); margin-bottom:8px; background:var(--panel)}
+  .vrow .dot{width:12px;height:12px;border-radius:100px;flex:none}
+  .vrow .txt{flex:1; font-size:13.5px}
+  .vrow .mk{font-family:var(--mono); font-size:11px; font-weight:700; padding:3px 10px; border-radius:100px}
+  .mk.MATCH{background:#DCEFE8; color:#14724B}
+  .mk.MISS{background:#F7DAD7; color:#A32C25}
+
+  .scoreline{font-family:var(--mono); font-size:13px; text-align:center; margin:14px 0 4px}
+  .big{font-size:30px; font-weight:700}
+
+  .note{border-left:3px solid var(--teal); background:var(--mist); border-radius:0 10px 10px 0;
+    padding:12px 15px; margin-top:16px; font-size:13.5px}
+  .note.red{border-left-color:var(--red); background:#FBEEED}
+  .note b{color:var(--ink)}
+
+  footer{text-align:center; font-family:var(--mono); font-size:11px; color:var(--gray); margin-top:26px}
+
+  @media (prefers-reduced-motion: reduce){*{animation:none!important; transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <svg class="dna" viewBox="0 0 24 24" fill="none" stroke="#0D6E6E" stroke-width="1.7" stroke-linecap="round">
+      <path d="M7 3c0 4 10 5 10 9S7 17 7 21"/><path d="M17 3c0 4-10 5-10 9s10 5 10 9"/>
+      <path d="M8.5 6h7M8 9.5h8M8 14.5h8M8.5 18h7"/>
+    </svg>
+    <div class="titles">
+      <h1>AMR Diagnostic Bench</h1>
+      <p>Isolate&nbsp;7 · ICU</p>
+    </div>
+    <div class="badge">● LIVE SAMPLE</div>
+  </header>
+
+  <div class="rail" id="rail">
+    <div data-s="0">1 · Case</div>
+    <div data-s="1">2 · Sequence</div>
+    <div data-s="2">3 · QC</div>
+    <div data-s="3">4 · Assemble</div>
+    <div data-s="4">5 · Detect</div>
+    <div data-s="5">6 · Call it</div>
+    <div data-s="6">7 · The plate</div>
+  </div>
+
+  <div class="case">
+
+    <!-- STEP 0 : CASE -->
+    <section class="step active" data-step="0">
+      <div class="kick">Admission note</div>
+      <h2>Your patient isn't getting better.</h2>
+      <p class="lead">A 61-year-old in intensive care has a bloodstream infection. They've been on
+      ampicillin for two days with no improvement. The bacterium has been grown and its DNA is loaded
+      in the sequencer. <b>You're the clinical bioinformatician. Find out what will actually kill it.</b></p>
+      <div class="vitals">
+        <div class="vital"><div class="l">Organism</div><div class="v">Gram-negative rod</div></div>
+        <div class="vital"><div class="l">Source</div><div class="v">Blood culture</div></div>
+        <div class="vital"><div class="l">Current drug</div><div class="v" style="color:var(--red)">Ampicillin — failing</div></div>
+        <div class="vital"><div class="l">Sample ID</div><div class="v">ISO-7</div></div>
+      </div>
+      <div class="btn-row"><button class="btn" onclick="go(1)">Load into sequencer →</button></div>
+    </section>
+
+    <!-- STEP 1 : SEQUENCE -->
+    <section class="step" data-step="1">
+      <div class="kick">Step 1 — Sequencing</div>
+      <h2>Read the DNA</h2>
+      <p class="lead muted">The sequencer doesn't hand you the genome. It returns millions of short
+      <b>reads</b>, each letter tagged with how sure the machine is. Press start.</p>
+      <div class="term" id="term"><span class="q">// sequencer idle — press START</span></div>
+      <div class="bar"><span id="seqbar"></span></div>
+      <div class="btn-row">
+        <button class="btn" id="seqbtn" onclick="runSeq()">▶ Start sequencing</button>
+        <button class="btn" id="seqnext" onclick="go(2)" disabled>Next: quality control →</button>
+      </div>
+    </section>
+
+    <!-- STEP 2 : QC -->
+    <section class="step" data-step="2">
+      <div class="kick">Step 2 — Quality control</div>
+      <h2>Throw away what the machine wasn't sure about</h2>
+      <p class="lead muted">Quality falls off toward the end of every read. An uncertain base can look
+      exactly like a resistance mutation, so we trim the bad tails. <b>Garbage in, garbage out.</b></p>
+      <div class="qcgrid">
+        <div class="chart"><h4>Quality along the read</h4><svg id="qcline" viewBox="0 0 300 150"></svg></div>
+        <div class="chart"><h4>What survived trimming</h4><svg id="qcbar" viewBox="0 0 300 150"></svg></div>
+      </div>
+      <div class="btn-row"><button class="btn" onclick="go(3)">Next: assemble →</button></div>
+    </section>
+
+    <!-- STEP 3 : ASSEMBLE -->
+    <section class="step" data-step="3">
+      <div class="kick">Step 3 — Assembly</div>
+      <h2>Put the shredded genome back together</h2>
+      <p class="lead muted">You have thousands of 150-letter fragments and no map. Overlapping pieces
+      get stitched into long <b>contigs</b>. A chunk of sequence seen only once is almost always an
+      error, so it's dropped — free error-correction, just from counting.</p>
+      <div class="term" id="asmterm"><span class="q">// assembler idle</span></div>
+      <div class="bar"><span id="asmbar"></span></div>
+      <div class="btn-row">
+        <button class="btn" id="asmbtn" onclick="runAsm()">▶ Assemble reads</button>
+        <button class="btn" id="asmnext" onclick="go(4)" disabled>Next: find the genes →</button>
+      </div>
+    </section>
+
+    <!-- STEP 4 : DETECT -->
+    <section class="step" data-step="4">
+      <div class="kick">Step 4 — Gene detection</div>
+      <h2>Search against the resistance database</h2>
+      <p class="lead muted">Each known resistance gene is aligned to your contigs and scored. We don't
+      demand a perfect match — real strains carry mutations. The tool sorts every hit into
+      <b>Perfect</b>, <b>Strict</b> or <b>Loose</b>.</p>
+      <table id="hitTable"><thead><tr>
+        <th>Gene</th><th>Defeats</th><th>Identity</th><th>Coverage</th><th>Tier</th>
+      </tr></thead><tbody></tbody></table>
+      <div class="note"><b>Watch the coverage column.</b> A gene that's truly absent still scores a few
+      percent identity by chance — but its coverage is near zero. That's the tell.</div>
+      <div class="btn-row"><button class="btn" onclick="go(5)">I'm ready to make the call →</button></div>
+    </section>
+
+    <!-- STEP 5 : CALL -->
+    <section class="step" data-step="5">
+      <div class="kick">Step 5 — Your call</div>
+      <h2>Predict it from the DNA. Resistant or susceptible?</h2>
+      <p class="lead muted">Rule of thumb the lab uses: a <b>Perfect</b> or <b>Strict</b> hit means the gene
+      is really there → predict <b style="color:var(--red)">Resistant</b>. A <b>Loose</b> hit is not
+      evidence → predict <b style="color:var(--green)">Susceptible</b>. Make a call for all four.</p>
+      <div class="calls" id="calls"></div>
+      <div class="btn-row">
+        <button class="btn" id="platebtn" onclick="reveal()" disabled>Incubate the plate & reveal →</button>
+        <span class="small muted" id="callhint">Call all 4 drugs to continue</span>
+      </div>
+    </section>
+
+    <!-- STEP 6 : PLATE -->
+    <section class="step" data-step="6">
+      <div class="kick">Step 6 — The ground truth</div>
+      <h2>What the plate actually did</h2>
+      <p class="lead muted">While you read the DNA, the lab ran the old-fashioned test: real bacteria,
+      real antibiotic discs, overnight. A big clear ring = the drug worked. This is the
+      <b>phenotype</b> — what the bug does, not what its genes suggest.</p>
+      <div class="plate-wrap">
+        <svg id="plate" viewBox="0 0 260 260" style="max-width:260px"></svg>
+        <div style="flex:1; min-width:240px">
+          <div class="verdict" id="verdict"></div>
+        </div>
+      </div>
+      <div class="scoreline">YOU MATCHED THE PLATE ON <span class="big" id="score">0/4</span> DRUGS</div>
+      <div class="note red" id="twist"></div>
+      <div class="btn-row"><button class="btn" onclick="restart()">↻ New isolate / play again</button></div>
+    </section>
+
+  </div>
+
+  <footer>GEERING UP × UBC iGEM · everything here is a real bioinformatics step, paced for the bench</footer>
+</div>
+
+<script>
+/* ============================================================
+   DATA  — mirrors the notebook: tetA Perfect, blaTEM Strict,
+   qnrS1 Loose (trap), cipro resistant via gyrA (no gene to find)
+   ============================================================ */
+const DRUGS = [
+  { drug:"Ampicillin",    gene:"blaTEM-1",  defeats:"Beta-lactams",
+    id:98.6, cov:100, tier:"Strict",  plate:"R",
+    why:"blaTEM found as a Strict hit (98.6%). DNA and plate agree: resistant." },
+  { drug:"Tetracycline",  gene:"tetA",      defeats:"Tetracyclines",
+    id:100, cov:100, tier:"Perfect", plate:"R",
+    why:"tetA is a Perfect match. Efflux pump throws the drug back out. Resistant, confirmed." },
+  { drug:"Gentamicin",    gene:"aac(6')-Ib",defeats:"Aminoglycosides",
+    id:2.7, cov:3, tier:"Loose",   plate:"S",
+    why:"No aminoglycoside gene present. DNA and plate agree: susceptible." },
+  { drug:"Ciprofloxacin", gene:"qnrS1",     defeats:"Fluoroquinolones",
+    id:68.9, cov:94, tier:"Loose", plate:"R",
+    why:"THE TRAP. qnrS1 was only a Loose hit, so DNA predicted susceptible. But the plate says RESISTANT — because this bug resists cipro through point mutations in its OWN gyrA gene, not an acquired gene. There was no foreign gene to find." },
+];
+// full detection table also shows a 5th absent gene for realism
+const EXTRA = { gene:"vanA", defeats:"Glycopeptides", id:3.2, cov:4, tier:"Loose" };
+
+let picks = {};   // drug -> 'S' | 'R'
+
+/* ---------- navigation ---------- */
+function go(s){
+  document.querySelectorAll('.step').forEach(el=>el.classList.toggle('active', +el.dataset.step===s));
+  document.querySelectorAll('#rail div').forEach(d=>{
+    const i=+d.dataset.s; d.classList.toggle('on', i===s); d.classList.toggle('done', i<s);
+  });
+  window.scrollTo({top:0, behavior:'smooth'});
+  if(s===2) drawQC();
+  if(s===4) fillHits();
+  if(s===5) fillCalls();
+}
+
+/* ---------- step 1: sequencer ---------- */
+const B="ATCG";
+function rnd(n){let s="";for(let i=0;i<n;i++)s+=B[Math.floor(Math.random()*4)];return s;}
+function runSeq(){
+  const btn=document.getElementById('seqbtn'); btn.disabled=true;
+  const term=document.getElementById('term'); const bar=document.getElementById('seqbar');
+  term.innerHTML=""; let p=0;
+  const total=6;
+  const tick=setInterval(()=>{
+    p++;
+    const q="!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJ";
+    const read=rnd(46);
+    let ql=""; for(let i=0;i<46;i++){const v=Math.max(2,Math.min(40,Math.round(38-i*0.4+(Math.random()*6-3))));ql+=q[v];}
+    term.innerHTML += `<span class="q">@READ_${String(p).padStart(5,'0')}</span>\n${read}\n<span class="hi">${ql}</span>\n`;
+    term.scrollTop=term.scrollHeight;
+    bar.style.width=(p/total*100)+"%";
+    if(p>=total){
+      clearInterval(tick);
+      term.innerHTML += `\n<span class="q">// 1,564 reads · 234,600 bases · 40× coverage ✓</span>`;
+      term.scrollTop=term.scrollHeight;
+      document.getElementById('seqnext').disabled=false;
+    }
+  },340);
+}
+
+/* ---------- step 2: QC charts ---------- */
+function drawQC(){
+  // per-position quality line
+  const l=document.getElementById('qcline');
+  let pts="", band="";
+  const N=40;
+  for(let i=0;i<=N;i++){
+    const x=20+i/N*270, q=38-i*0.42, y=140-(q/42*120);
+    pts+=`${x.toFixed(1)},${y.toFixed(1)} `;
+  }
+  const y30=140-(30/42*120);
+  l.innerHTML=`
+    <rect x="20" y="20" width="270" height="120" fill="#F5F8F7"/>
+    <rect x="20" y="20" width="270" height="${(140-(28/42*120))-20}" fill="#DCF0E5"/>
+    <rect x="20" y="${140-(20/42*120)}" width="270" height="${(140-0)-(140-(20/42*120))}" fill="#FBEAE8"/>
+    <line x1="20" y1="${y30}" x2="290" y2="${y30}" stroke="#C43B34" stroke-width="1.3" stroke-dasharray="4 3"/>
+    <text x="286" y="${y30-4}" font-size="8" fill="#C43B34" text-anchor="end" font-family="monospace">Q30</text>
+    <polyline points="${pts}" fill="none" stroke="#0D6E6E" stroke-width="2.2"/>
+    <text x="20" y="150" font-size="8" fill="#5A6B68" font-family="monospace">read start</text>
+    <text x="290" y="150" font-size="8" fill="#5A6B68" text-anchor="end" font-family="monospace">read end</text>`;
+  // survival bars
+  const b=document.getElementById('qcbar');
+  const base=135, fullH=105, afterH=fullH*(100800/234600);
+  b.innerHTML=`
+    <text x="70" y="20" font-size="9" fill="#5A6B68" text-anchor="middle" font-family="monospace">before</text>
+    <text x="220" y="20" font-size="9" fill="#5A6B68" text-anchor="middle" font-family="monospace">after QC</text>
+    <line x1="20" y1="${base}" x2="290" y2="${base}" stroke="#D8E3E0" stroke-width="1"/>
+    <rect x="35" y="${base-fullH}" width="70" height="${fullH}" rx="4" fill="#BFD9D4"/>
+    <rect x="185" y="${base-afterH}" width="70" height="${afterH}" rx="4" fill="#0D6E6E"/>
+    <text x="70" y="${base-fullH-5}" font-size="10" fill="#10201E" text-anchor="middle" font-family="monospace" font-weight="700">234,600</text>
+    <text x="220" y="${base-afterH-5}" font-size="10" fill="#0A5555" text-anchor="middle" font-family="monospace" font-weight="700">100,800</text>
+    <text x="150" y="148" font-size="8.5" fill="#C43B34" text-anchor="middle" font-family="monospace">57% of bases discarded</text>`;
+}
+
+/* ---------- step 3: assembler ---------- */
+function runAsm(){
+  const btn=document.getElementById('asmbtn'); btn.disabled=true;
+  const t=document.getElementById('asmterm'); const bar=document.getElementById('asmbar');
+  const lines=[
+    "chopping reads into 31-mers ...",
+    "counting: 9,551 distinct 31-mers",
+    "dropping 3,797 singletons (errors) ...",
+    "walking the de Bruijn graph ...",
+    "contig_1  4,993 bp   (85.1%)",
+    "contig_2    818 bp   (13.9%)",
+  ];
+  t.innerHTML=""; let i=0;
+  const tick=setInterval(()=>{
+    t.innerHTML += (i>=4?`<span class="hi">${lines[i]}</span>`:`<span class="q">${lines[i]}</span>`)+"\n";
+    t.scrollTop=t.scrollHeight; bar.style.width=((i+1)/lines.length*100)+"%"; i++;
+    if(i>=lines.length){clearInterval(tick);
+      t.innerHTML+=`\n<span class="q">// 5,811 bp recovered in 2 contigs ✓ real assemblies are fragmented</span>`;
+      document.getElementById('asmnext').disabled=false;}
+  },520);
+}
+
+/* ---------- step 4: hit table ---------- */
+function idColor(t){return t==="Perfect"?"#2E9E6B":t==="Strict"?"#E4A03C":"#C9C9C9";}
+function fillHits(){
+  const rows=[...DRUGS.map(d=>({gene:d.gene,defeats:d.defeats,id:d.id,cov:d.cov,tier:d.tier})), EXTRA]
+    .sort((a,b)=>b.id-a.id);
+  const tb=document.querySelector('#hitTable tbody'); tb.innerHTML="";
+  rows.forEach((r,idx)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td class="mono">${r.gene}</td>
+      <td>${r.defeats}</td>
+      <td><div class="idbar"><i style="width:${r.id}%;background:${idColor(r.tier)}"></i><b>${r.id.toFixed(1)}%</b></div></td>
+      <td class="mono">${r.cov}%</td>
+      <td><span class="tier ${r.tier}">${r.tier}</span></td>`;
+    tr.style.opacity=0; tr.style.transform="translateY(6px)";
+    tb.appendChild(tr);
+    setTimeout(()=>{tr.style.transition="all .3s";tr.style.opacity=1;tr.style.transform="none";}, idx*120);
+  });
+}
+
+/* ---------- step 5: calls ---------- */
+function fillCalls(){
+  const c=document.getElementById('calls'); c.innerHTML="";
+  DRUGS.forEach(d=>{
+    const el=document.createElement('div'); el.className="drug";
+    el.innerHTML=`
+      <div class="name">${d.drug}</div>
+      <div class="eq">best hit: ${d.gene} · <span class="tier ${d.tier}" style="font-size:10px">${d.tier}</span></div>
+      <div class="choose">
+        <button class="pick-s" onclick="pick('${d.drug}','S',this)">Susceptible</button>
+        <button class="pick-r" onclick="pick('${d.drug}','R',this)">Resistant</button>
+      </div>`;
+    c.appendChild(el);
+  });
+}
+function pick(drug,val,btn){
+  picks[drug]=val;
+  const row=btn.parentElement;
+  row.querySelectorAll('button').forEach(b=>b.classList.remove('sel'));
+  btn.classList.add('sel');
+  const done=Object.keys(picks).length===DRUGS.length;
+  document.getElementById('platebtn').disabled=!done;
+  document.getElementById('callhint').textContent=
+    done?"All calls in. Reveal the plate.":`${DRUGS.length-Object.keys(picks).length} to go`;
+}
+
+/* ---------- step 6: plate + verdict ---------- */
+function reveal(){
+  go(6);
+  drawPlate();
+  const v=document.getElementById('verdict'); v.innerHTML="";
+  let correct=0;
+  DRUGS.forEach((d,i)=>{
+    const pred = picks[d.drug];                 // 'S' or 'R'
+    const truth = d.plate;                       // 'R' or 'S'
+    const ok = (pred===truth);
+    if(ok) correct++;
+    const row=document.createElement('div'); row.className="vrow";
+    const col = truth==="R" ? "var(--red)" : "var(--green)";
+    row.innerHTML=`
+      <span class="dot" style="background:${col}"></span>
+      <span class="txt"><b>${d.drug}</b> — plate says <b style="color:${col}">${truth==="R"?"Resistant":"Susceptible"}</b>,
+        you said ${pred==="R"?"Resistant":"Susceptible"}</span>
+      <span class="mk ${ok?'MATCH':'MISS'}">${ok?'MATCH':'MISS'}</span>`;
+    row.style.opacity=0; v.appendChild(row);
+    setTimeout(()=>{row.style.transition="all .3s";row.style.opacity=1;}, 400+i*220);
+  });
+  document.getElementById('score').textContent=`${correct}/4`;
+  document.getElementById('twist').innerHTML=
+    `<b>The one everybody misses: ciprofloxacin.</b> Your DNA search found no fluoroquinolone gene —
+     qnrS1 was only a Loose hit, so the honest call was “susceptible.” But the plate says resistant.
+     Why? This bug resists cipro through point mutations in its <b>own gyrA gene</b> — the drug's target —
+     not through an acquired gene. There was nothing for the database to find.
+     <br><br>That gap is the whole reason hospitals still grow the bug on a plate:
+     <b>sequencing tells you what a bacterium carries; the plate tells you what it does.</b>`;
+}
+
+/* draw a Kirby-Bauer plate with 4 discs, zones sized by the plate truth */
+function drawPlate(){
+  const p=document.getElementById('plate');
+  const R=118, cx=130, cy=130;
+  const zone={ "Ampicillin":6, "Tetracycline":10, "Gentamicin":46, "Ciprofloxacin":12 };
+  const pos={ "Ampicillin":[130,64], "Tetracycline":[196,150], "Gentamicin":[130,196], "Ciprofloxacin":[64,150] };
+  const short={ "Ampicillin":"AMP","Tetracycline":"TET","Gentamicin":"GEN","Ciprofloxacin":"CIP" };
+  let discs="";
+  DRUGS.forEach(d=>{
+    const [x,y]=pos[d.drug]; const z=zone[d.drug];
+    const col = d.plate==="R" ? "#C43B34" : "#2E9E6B";
+    if(z>8){
+      discs+=`<circle cx="${x}" cy="${y}" r="${z}" fill="#EDE6CE"/>
+              <circle cx="${x}" cy="${y}" r="${z}" fill="none" stroke="${col}" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+    }
+    discs+=`<circle cx="${x}" cy="${y}" r="8" fill="#fff" stroke="#9AA7A4"/>
+            <text x="${x}" y="${y+3}" font-size="8" text-anchor="middle" font-family="monospace" font-weight="700">${short[d.drug]}</text>`;
+  });
+  p.innerHTML=`
+    <circle cx="${cx}" cy="${cy}" r="${R+5}" fill="#8C8C8C"/>
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="#C9B98A"/>
+    ${discs}`;
+  // speckle the lawn lightly
+  let sp=""; for(let i=0;i<260;i++){const a=Math.random()*6.28,r=Math.random()*R;const x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;sp+=`<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="1" fill="#B8A574" opacity="0.5"/>`;}
+  p.innerHTML=p.innerHTML.replace('</circle>','</circle>'+sp);
+}
+
+function restart(){ picks={}; go(0);
+  document.getElementById('seqbtn').disabled=false; document.getElementById('seqnext').disabled=true;
+  document.getElementById('asmbtn').disabled=false; document.getElementById('asmnext').disabled=true;
+  document.getElementById('seqbar').style.width="0"; document.getElementById('asmbar').style.width="0";
+  document.getElementById('term').innerHTML='<span class="q">// sequencer idle — press START</span>';
+  document.getElementById('asmterm').innerHTML='<span class="q">// assembler idle</span>';
+  document.getElementById('platebtn').disabled=true;
+  document.getElementById('callhint').textContent="Call all 4 drugs to continue";
+}
+</script>
+</body>
+</html>
